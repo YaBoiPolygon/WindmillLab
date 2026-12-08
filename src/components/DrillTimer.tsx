@@ -5,7 +5,8 @@ import { playCompleteChime, playStartChime, playTickBeep } from '../utils/sound'
 
 interface DrillTimerProps {
   step: ProgressionStep;
-  setsToday: number;
+  setsLogged: number;
+  isCompleted: boolean;
   attemptsToday: number;
   warmupDone: boolean;
   onLogSet: (secondsTrained: number) => void;
@@ -16,7 +17,8 @@ type Phase = 'idle' | 'prep' | 'work' | 'rest';
 
 export function DrillTimer({
   step,
-  setsToday,
+  setsLogged,
+  isCompleted,
   attemptsToday,
   warmupDone,
   onLogSet,
@@ -67,7 +69,7 @@ export function DrillTimer({
     if (phase === 'idle') {
       if (soundOn) playTickBeep();
       setPhase('prep');
-      setSecondsLeft(5); // 5s lead-in to get into position on the mat!
+      setSecondsLeft(5);
     } else {
       setPhase('idle');
       setSecondsLeft(workDuration);
@@ -80,14 +82,15 @@ export function DrillTimer({
     return `${m}:${String(rem).padStart(2, '0')}`;
   };
 
+  const pct = Math.min(100, Math.round((setsLogged / step.recommendedSets) * 100));
   const overCap = attemptsToday >= step.maxAttemptsPerSession;
 
   return (
     <div className="rounded-2xl border border-slate-800/90 bg-slate-900/50 p-4 space-y-4">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <TimerIcon className="h-4 w-4 text-amber-400" />
-          <h3 className="text-sm font-semibold text-slate-100">Built-In Drill &amp; Rest Timer</h3>
+          <h3 className="text-sm font-semibold text-slate-100">Step Practice &amp; Unlock Timer</h3>
         </div>
         <button
           type="button"
@@ -98,6 +101,26 @@ export function DrillTimer({
           {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
           {soundOn ? 'Sound On' : 'Muted'}
         </button>
+      </div>
+
+      {/* Clear Unlock Progress Bar */}
+      <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-medium text-slate-200">
+            {isCompleted
+              ? `Goal reached! Next step unlocked`
+              : `Do ${step.recommendedSets} sets to complete & unlock the next step`}
+          </span>
+          <span className={`font-mono font-bold ${isCompleted ? 'text-emerald-300' : 'text-cyan-300'}`}>
+            {Math.min(setsLogged, step.recommendedSets)} / {step.recommendedSets} sets
+          </span>
+        </div>
+        <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+          <div
+            className={`h-full transition-all duration-300 ${isCompleted ? 'bg-emerald-400' : 'bg-cyan-400'}`}
+            style={{ width: `${isCompleted ? 100 : pct}%` }}
+          />
+        </div>
       </div>
 
       {!warmupDone && (
@@ -151,7 +174,7 @@ export function DrillTimer({
             }`}
           >
             {phase === 'idle' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-            {phase === 'idle' ? 'Start Drill' : 'Stop'}
+            {phase === 'idle' ? 'Start Timer' : 'Stop'}
           </button>
 
           <button
@@ -160,7 +183,7 @@ export function DrillTimer({
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 transition"
           >
             <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-            Log Set
+            Complete 1 Set
           </button>
 
           {phase !== 'idle' && (
@@ -179,7 +202,7 @@ export function DrillTimer({
         </div>
       </div>
 
-      {/* Preset durations & safe daily volume bar */}
+      {/* Preset durations & safe daily volume */}
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-1.5">
           <span className="text-slate-400">Hold/Set:</span>
@@ -204,10 +227,11 @@ export function DrillTimer({
         </div>
 
         <div className={`font-mono ${overCap ? 'text-amber-300' : 'text-slate-400'}`}>
-          Logged: <span className="text-slate-100 font-semibold">{setsToday}</span> sets · Session cap{' '}
+          Daily cap:{' '}
           <span className="text-slate-100 font-semibold">
             {attemptsToday}/{step.maxAttemptsPerSession}
-          </span>
+          </span>{' '}
+          attempts today
         </div>
       </div>
     </div>
