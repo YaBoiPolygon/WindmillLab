@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Camera,
   CheckCircle2,
   Flame,
   Lock,
-  Pause,
-  Play,
   Sparkles,
   Trophy,
   Unlock,
@@ -54,13 +53,11 @@ const SCENES = [
 
 export function TutorialModal({ open, onClose, onStartStepOne }: TutorialModalProps) {
   const [sceneIdx, setSceneIdx] = useState(0);
-  const [autoPlay, setAutoPlay] = useState(true);
   const [animTick, setAnimTick] = useState(0);
 
   useEffect(() => {
     if (!open) return;
     setSceneIdx(0);
-    setAutoPlay(true);
     setAnimTick(0);
   }, [open]);
 
@@ -72,14 +69,6 @@ export function TutorialModal({ open, onClose, onStartStepOne }: TutorialModalPr
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
-
-  useEffect(() => {
-    if (!open || !autoPlay) return;
-    const id = window.setInterval(() => {
-      setSceneIdx((prev) => (prev + 1) % SCENES.length);
-    }, 2600);
-    return () => window.clearInterval(id);
-  }, [open, autoPlay]);
 
   useEffect(() => {
     if (!open) return;
@@ -109,24 +98,14 @@ export function TutorialModal({ open, onClose, onStartStepOne }: TutorialModalPr
               0 → Hero Quick Tutorial Preview
             </h2>
           </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setAutoPlay((p) => !p)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
-            >
-              {autoPlay ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-              {autoPlay ? 'Pause' : 'Play'}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close tutorial"
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close tutorial"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
         {/* Animated Stage */}
@@ -297,10 +276,7 @@ export function TutorialModal({ open, onClose, onStartStepOne }: TutorialModalPr
                   key={s.id}
                   type="button"
                   aria-label={`Jump to tutorial slide ${idx + 1}`}
-                  onClick={() => {
-                    setAutoPlay(false);
-                    setSceneIdx(idx);
-                  }}
+                  onClick={() => setSceneIdx(idx)}
                   className={`h-2 rounded-full transition-all ${
                     idx === sceneIdx ? 'w-6 bg-cyan-400' : 'w-2 bg-slate-700 hover:bg-slate-500'
                   }`}
@@ -309,27 +285,38 @@ export function TutorialModal({ open, onClose, onStartStepOne }: TutorialModalPr
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setAutoPlay(false);
-                  setSceneIdx((i) => (i + 1) % SCENES.length);
-                }}
-                className="rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-              >
-                Next Slide
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onStartStepOne();
-                  onClose();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-4 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 transition"
-              >
-                Start Step 1
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              {sceneIdx > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSceneIdx((i) => Math.max(0, i - 1))}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Back
+                </button>
+              )}
+              {sceneIdx < SCENES.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() => setSceneIdx((i) => Math.min(SCENES.length - 1, i + 1))}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-4 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 transition"
+                >
+                  Next Slide
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onStartStepOne();
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-300 transition"
+                >
+                  Start Step 1
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Camera,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Flame,
   HelpCircle,
@@ -40,6 +41,16 @@ export function App() {
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [infoTab, setInfoTab] = useState<'cues' | 'mistakes' | 'safety'>('cues');
   const [unlockedToastStepId, setUnlockedToastStepId] = useState<string | null>(null);
+  const [openTiers, setOpenTiers] = useState<Record<TierId, boolean>>({
+    foundation: false,
+    freezes: false,
+    spins: false,
+    windmill: false,
+  });
+
+  const toggleTier = (tierId: TierId) => {
+    setOpenTiers((prev) => ({ ...prev, [tierId]: !prev[tierId] }));
+  };
 
   const [progressMap, setProgressMap] = useState<Record<string, StepProgress>>(() => {
     try {
@@ -279,26 +290,44 @@ export function App() {
         {view === 'staircase' ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Staircase Ladder */}
-            <aside className="lg:col-span-5 space-y-3.5">
+            <aside className="lg:col-span-5 space-y-3">
               {(['foundation', 'freezes', 'spins', 'windmill'] as TierId[]).map((tierId) => {
                 const meta = TIER_META[tierId];
                 const steps = CURRICULUM.filter((s) => s.tier === tierId);
+                const isOpen = openTiers[tierId];
+                const completedInTier = steps.filter((s) => progressMap[s.id]?.mastered).length;
                 return (
                   <div
                     key={tierId}
-                    className="rounded-2xl border border-slate-800/90 bg-slate-900/40 p-3.5 space-y-2"
+                    className="rounded-2xl border border-slate-800/90 bg-slate-900/40 overflow-hidden"
                   >
-                    <div className="flex items-center justify-between gap-2 px-1">
-                      <span className="text-xs font-mono uppercase tracking-wider font-semibold" style={{ color: meta.accent }}>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => toggleTier(tierId)}
+                      className="w-full flex items-center justify-between gap-2 px-4 py-3.5 text-left hover:bg-slate-900/70 transition"
+                    >
+                      <span
+                        className="text-xs font-mono uppercase tracking-wider font-semibold"
+                        style={{ color: meta.accent }}
+                      >
                         {meta.label}
                       </span>
-                      <span className="text-[11px] text-slate-400">
-                        {steps.filter((s) => progressMap[s.id]?.mastered).length}/{steps.length}
+                      <span className="inline-flex items-center gap-2 text-[11px] text-slate-400 shrink-0">
+                        <span>
+                          {completedInTier}/{steps.length}
+                        </span>
+                        {isOpen ? (
+                          <ChevronDown className="h-4 w-4 text-slate-300" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 text-slate-400" />
+                        )}
                       </span>
-                    </div>
+                    </button>
 
-                    <div className="space-y-1.5">
-                      {steps.map((step) => {
+                    {isOpen && (
+                      <div className="px-3.5 pb-3.5 pt-0.5 space-y-1.5">
+                        {steps.map((step) => {
                         const isSelected = step.id === activeStep.id;
                         const prog = progressMap[step.id];
                         const setsCount = prog?.setsLogged ?? 0;
@@ -362,7 +391,8 @@ export function App() {
                           </button>
                         );
                       })}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -423,6 +453,7 @@ export function App() {
                       type="button"
                       onClick={() => {
                         setSelectedId(unlockedToastStep.id);
+                        setOpenTiers((prev) => ({ ...prev, [unlockedToastStep.tier]: true }));
                         setUnlockedToastStepId(null);
                       }}
                       className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-emerald-300"
