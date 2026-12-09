@@ -10,14 +10,18 @@ import {
   HelpCircle,
   Layers,
   Lock,
+  Plus,
   RotateCcw,
+  ShieldAlert,
   ShieldCheck,
+  Timer,
+  Undo2,
   Unlock,
 } from 'lucide-react';
 import { CURRICULUM, TIER_META } from './data/curriculum';
-import type { DailyLog, StepProgress, TierId } from './types';
+import type { DailyLog, ProgressionStep, StepProgress, TierId } from './types';
 import { StickmanViewer } from './components/StickmanViewer';
-import { DrillTimer } from './components/DrillTimer';
+import { PracticeModal } from './components/PracticeModal';
 import { WarmupModal } from './components/WarmupModal';
 import { PoseCoachLab } from './components/PoseCoachLab';
 import { TutorialModal } from './components/TutorialModal';
@@ -33,33 +37,49 @@ function freshDaily(): DailyLog {
   return { date: todayIso(), warmupCompleted: false, attemptsToday: 0, secondsTrainedToday: 0 };
 }
 
+function loadStoredProgress(): Record<string, StepProgress> {
+  try {
+    const raw = localStorage.getItem(PROGRESS_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, StepProgress>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function findCurrentStep(map: Record<string, StepProgress>): ProgressionStep {
+  return CURRICULUM.find((s) => !map[s.id]?.mastered) ?? CURRICULUM[CURRICULUM.length - 1];
+}
+
+function openOnlyTier(tier: TierId): Record<TierId, boolean> {
+  return {
+    foundation: tier === 'foundation',
+    freezes: tier === 'freezes',
+    spins: tier === 'spins',
+    windmill: tier === 'windmill',
+  };
+}
+
 export function App() {
+  const [initialProgress] = useState<Record<string, StepProgress>>(() => loadStoredProgress());
+  const initialStep = useMemo(() => findCurrentStep(initialProgress), [initialProgress]);
+
   const [view, setView] = useState<'staircase' | 'coach'>('staircase');
-  const [selectedId, setSelectedId] = useState<string>(CURRICULUM[0].id);
+  const [selectedId, setSelectedId] = useState<string>(initialStep.id);
   const [warmupOpen, setWarmupOpen] = useState(false);
+  const [practiceOpen, setPracticeOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [infoTab, setInfoTab] = useState<'cues' | 'mistakes' | 'safety'>('cues');
   const [unlockedToastStepId, setUnlockedToastStepId] = useState<string | null>(null);
-  const [openTiers, setOpenTiers] = useState<Record<TierId, boolean>>({
-    foundation: false,
-    freezes: false,
-    spins: false,
-    windmill: false,
-  });
+  const [openTiers, setOpenTiers] = useState<Record<TierId, boolean>>(() =>
+    openOnlyTier(initialStep.tier),
+  );
 
   const toggleTier = (tierId: TierId) => {
     setOpenTiers((prev) => ({ ...prev, [tierId]: !prev[tierId] }));
   };
 
-  const [progressMap, setProgressMap] = useState<Record<string, StepProgress>>(() => {
-    try {
-      const raw = localStorage.getItem(PROGRESS_KEY);
-      return raw ? (JSON.parse(raw) as Record<string, StepProgress>) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [progressMap, setProgressMap] = useState<Record<string, StepProgress>>(initialProgress);
 
   const [daily, setDaily] = useState<DailyLog>(() => {
     const today = todayIso();
@@ -101,7 +121,8 @@ export function App() {
     [activeStep.id],
   );
 
-  const nextStep = activeIndex >= 0 && activeIndex < CURRICULUM.length - 1 ? CURRICULUM[activeIndex + 1] : null;
+  const nextStep =
+    activeIndex >= 0 && activeIndex < CURRICULUM.length - 1 ? CURRICULUM[activeIndex + 1] : null;
 
   const masteredCount = useMemo(
     () => CURRICULUM.filter((s) => progressMap[s.id]?.mastered).length,
@@ -116,6 +137,12 @@ export function App() {
         .filter((s): s is NonNullable<typeof s> => Boolean(s)),
     [activeStep, progressMap],
   );
+
+  const selectStep = (step: ProgressionStep) => {
+    setSelectedId(step.id);
+    setOpenTiers((prev) => ({ ...prev, [step.tier]: true }));
+    setUnlockedToastStepId(null);
+  };
 
   const handleLogSet = (secondsTrained: number) => {
     const today = todayIso();
@@ -144,6 +171,25 @@ export function App() {
     }));
   };
 
+  const handleUndoSet = () => {
+    setProgressMap((prev) => {
+      const cur = prev[activeStep.id] ?? { setsLogged: 0, mastered: false };
+      const nextSets = Math.max(0, cur.setsLogged - 1);
+      const stillMastered = nextSets >= activeStep.recommendedSets;
+      if (!stillMastered) {
+        setUnlockedToastStepId(null);
+      }
+      return {
+        ...prev,
+        [activeStep.id]: {
+          ...cur,
+          setsLogged: nextSets,
+          mastered: stillMastered,
+        },
+      };
+    });
+  };
+
   const toggleMastered = (stepId: string) => {
     const stepObj = CURRICULUM.find((s) => s.id === stepId);
     const idx = CURRICULUM.findIndex((s) => s.id === stepId);
@@ -161,7 +207,10 @@ export function App() {
         ...prev,
         [stepId]: {
           ...cur,
-          setsLogged: nextMastered && stepObj ? Math.max(cur.setsLogged, stepObj.recommendedSets) : cur.setsLogged,
+          setsLogged:
+            nextMastered && stepObj
+              ? Math.max(cur.setsLogged, stepObj.recommendedSets)
+              : Math.min(cur.setsLogged, Math.max(0, (stepObj?.recommendedSets ?? 1) - 1)),
           mastered: nextMastered,
           lastPracticed: todayIso(),
         },
@@ -173,7 +222,9 @@ export function App() {
     setProgressMap({});
     setDaily(freshDaily());
     setSelectedId(CURRICULUM[0].id);
+    setOpenTiers(openOnlyTier(CURRICULUM[0].tier));
     setUnlockedToastStepId(null);
+    setPracticeOpen(false);
     setConfirmResetOpen(false);
     try {
       localStorage.removeItem(PROGRESS_KEY);
@@ -184,6 +235,7 @@ export function App() {
   };
 
   const activeProgress = progressMap[activeStep.id] ?? { setsLogged: 0, mastered: false };
+  const displayedSets = Math.min(activeProgress.setsLogged, activeStep.recommendedSets);
   const unlockedToastStep = unlockedToastStepId
     ? CURRICULUM.find((s) => s.id === unlockedToastStepId) ?? null
     : null;
@@ -328,69 +380,66 @@ export function App() {
                     {isOpen && (
                       <div className="px-3.5 pb-3.5 pt-0.5 space-y-1.5">
                         {steps.map((step) => {
-                        const isSelected = step.id === activeStep.id;
-                        const prog = progressMap[step.id];
-                        const setsCount = prog?.setsLogged ?? 0;
-                        const missingPrereqs = step.prerequisites.filter((p) => !progressMap[p]?.mastered);
-                        const locked = missingPrereqs.length > 0 && !prog?.mastered;
-                        const firstPrereq = locked
-                          ? CURRICULUM.find((s) => s.id === missingPrereqs[0])
-                          : null;
+                          const isSelected = step.id === activeStep.id;
+                          const prog = progressMap[step.id];
+                          const setsCount = prog?.setsLogged ?? 0;
+                          const missingPrereqs = step.prerequisites.filter((p) => !progressMap[p]?.mastered);
+                          const locked = missingPrereqs.length > 0 && !prog?.mastered;
+                          const firstPrereq = locked
+                            ? CURRICULUM.find((s) => s.id === missingPrereqs[0])
+                            : null;
 
-                        return (
-                          <button
-                            key={step.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedId(step.id);
-                              setUnlockedToastStepId(null);
-                            }}
-                            className={`w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left border transition ${
-                              isSelected
-                                ? 'border-cyan-500/60 bg-cyan-500/10 shadow-md shadow-cyan-500/10'
-                                : locked
-                                ? 'border-slate-800/60 bg-slate-950/35 opacity-75 hover:opacity-100 hover:border-slate-700'
-                                : 'border-slate-800/80 bg-slate-950/60 hover:border-slate-700 hover:bg-slate-900'
-                            }`}
-                          >
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <span
-                                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold ${
-                                  prog?.mastered
-                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                    : isSelected
-                                    ? 'bg-cyan-500 text-slate-950'
-                                    : locked
-                                    ? 'bg-slate-900 text-slate-500 border border-slate-800'
-                                    : 'bg-slate-800 text-slate-200'
-                                }`}
-                              >
-                                {prog?.mastered ? (
-                                  <CheckCircle2 className="h-4 w-4" />
-                                ) : locked ? (
-                                  <Lock className="h-3.5 w-3.5" />
-                                ) : (
-                                  step.number
-                                )}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="text-sm font-semibold text-white truncate">{step.title}</div>
-                                <div className="text-[11px] text-slate-400 truncate">
-                                  {prog?.mastered
-                                    ? `Done (${setsCount} sets) · Next unlocked`
-                                    : locked && firstPrereq
-                                    ? `Finish Step ${firstPrereq.number} (${firstPrereq.recommendedSets} sets) to unlock`
-                                    : `Goal: ${Math.min(setsCount, step.recommendedSets)}/${step.recommendedSets} sets · ${step.targetSummary}`}
+                          return (
+                            <button
+                              key={step.id}
+                              type="button"
+                              onClick={() => selectStep(step)}
+                              className={`w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left border transition ${
+                                isSelected
+                                  ? 'border-cyan-500/60 bg-cyan-500/10 shadow-md shadow-cyan-500/10'
+                                  : locked
+                                  ? 'border-slate-800/60 bg-slate-950/35 opacity-75 hover:opacity-100 hover:border-slate-700'
+                                  : 'border-slate-800/80 bg-slate-950/60 hover:border-slate-700 hover:bg-slate-900'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <span
+                                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold ${
+                                    prog?.mastered
+                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                      : isSelected
+                                      ? 'bg-cyan-500 text-slate-950'
+                                      : locked
+                                      ? 'bg-slate-900 text-slate-500 border border-slate-800'
+                                      : 'bg-slate-800 text-slate-200'
+                                  }`}
+                                >
+                                  {prog?.mastered ? (
+                                    <CheckCircle2 className="h-4 w-4" />
+                                  ) : locked ? (
+                                    <Lock className="h-3.5 w-3.5" />
+                                  ) : (
+                                    step.number
+                                  )}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-sm font-semibold text-white truncate">{step.title}</div>
+                                  <div className="text-[11px] text-slate-400 truncate">
+                                    {prog?.mastered
+                                      ? `Done (${setsCount} sets) · Next unlocked`
+                                      : locked && firstPrereq
+                                      ? `Finish Step ${firstPrereq.number} (${firstPrereq.recommendedSets} sets) to unlock`
+                                      : `Goal: ${Math.min(setsCount, step.recommendedSets)}/${step.recommendedSets} sets · ${step.targetSummary}`}
+                                  </div>
                                 </div>
                               </div>
-                            </div>
 
-                            <ChevronRight
-                              className={`h-4 w-4 shrink-0 ${isSelected ? 'text-cyan-300' : 'text-slate-600'}`}
-                            />
-                          </button>
-                        );
-                      })}
+                              <ChevronRight
+                                className={`h-4 w-4 shrink-0 ${isSelected ? 'text-cyan-300' : 'text-slate-600'}`}
+                              />
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -399,70 +448,101 @@ export function App() {
             </aside>
 
             {/* Right Active Step Studio */}
-            <section className="lg:col-span-7 space-y-5">
-              {/* Step Title & Mastery Header */}
-              <div className="rounded-2xl border border-slate-800/90 bg-slate-900/50 p-5 space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-                      <span className="rounded-full bg-cyan-500/15 border border-cyan-500/30 px-2.5 py-0.5 text-cyan-300">
-                        STEP {activeStep.number} OF {CURRICULUM.length}
-                      </span>
-                      <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-slate-300">
-                        {activeStep.difficulty}
-                      </span>
-                    </div>
-                    <h2 className="mt-2 font-display text-2xl font-bold text-white">
-                      {activeStep.title}
-                    </h2>
-                    <p className="mt-1 text-sm text-slate-300">{activeStep.subtitle}</p>
+            <section className="lg:col-span-7 space-y-4">
+              {/* Step Title & Action Bar Card */}
+              <div className="rounded-2xl border border-slate-800/90 bg-slate-900/50 p-5 space-y-4">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                    <span className="rounded-full bg-cyan-500/15 border border-cyan-500/30 px-2.5 py-0.5 text-cyan-300">
+                      STEP {activeStep.number} OF {CURRICULUM.length}
+                    </span>
+                    <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-slate-300">
+                      {activeStep.difficulty}
+                    </span>
+                    <span className="rounded-full bg-slate-950 border border-slate-800 px-2.5 py-0.5 text-slate-300">
+                      Goal: {displayedSets}/{activeStep.recommendedSets} sets
+                    </span>
                   </div>
+                  <h2 className="font-display text-2xl font-bold text-white">{activeStep.title}</h2>
+                  <p className="text-sm text-slate-300">{activeStep.subtitle}</p>
+                </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setView('coach')}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/15 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-500/25 transition"
-                    >
-                      <Camera className="h-3.5 w-3.5" />
-                      Check Form
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleMastered(activeStep.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition border ${
-                        activeProgress.mastered
-                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
-                          : 'bg-slate-950 border-slate-700 text-slate-200 hover:bg-slate-800'
-                      }`}
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      {activeProgress.mastered ? 'Completed' : 'Mark Complete'}
-                    </button>
-                  </div>
+                {/* Set & Step Action Row */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPracticeOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 transition"
+                  >
+                    <Timer className="h-3.5 w-3.5" />
+                    Start Set ({displayedSets}/{activeStep.recommendedSets})
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleLogSet(activeStep.timerDefaultSeconds)}
+                    title="Quickly log 1 completed set without opening the timer"
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 transition"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-emerald-400" />
+                    Log Set
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={activeProgress.setsLogged === 0}
+                    onClick={handleUndoSet}
+                    title="Undo 1 logged set"
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-40 transition"
+                  >
+                    <Undo2 className="h-3.5 w-3.5" />
+                    Undo Set
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setView('coach')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/15 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-500/25 transition"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    Check Form
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => toggleMastered(activeStep.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition border ${
+                      activeProgress.mastered
+                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
+                        : 'bg-slate-950 border-slate-700 text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    {activeProgress.mastered ? 'Completed' : 'Mark Complete'}
+                  </button>
                 </div>
 
                 {/* Unlock Celebration Banner */}
-                {unlockedToastStep && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs text-emerald-100">
-                    <span className="flex items-center gap-2 font-medium">
-                      <Unlock className="h-4 w-4 text-emerald-300 shrink-0" />
-                      Step {activeStep.number} complete! Step {unlockedToastStep.number} ({unlockedToastStep.title}) is now unlocked.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedId(unlockedToastStep.id);
-                        setOpenTiers((prev) => ({ ...prev, [unlockedToastStep.tier]: true }));
-                        setUnlockedToastStepId(null);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-emerald-300"
-                    >
-                      Go to Step {unlockedToastStep.number}
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
+                {(unlockedToastStep || (activeProgress.mastered && nextStep)) && (() => {
+                  const targetNext = unlockedToastStep ?? nextStep;
+                  if (!targetNext) return null;
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs text-emerald-100">
+                      <span className="flex items-center gap-2 font-medium">
+                        <Unlock className="h-4 w-4 text-emerald-300 shrink-0" />
+                        Step {activeStep.number} complete! Step {targetNext.number} ({targetNext.title}) is now unlocked.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => selectStep(targetNext)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-emerald-300"
+                      >
+                        Go to Step {targetNext.number}
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 {unmetPrereqs.length > 0 && (
                   <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
@@ -474,7 +554,7 @@ export function App() {
                           {idx > 0 && ' and '}
                           <button
                             type="button"
-                            onClick={() => setSelectedId(p.id)}
+                            onClick={() => selectStep(p)}
                             className="underline font-semibold hover:text-white"
                           >
                             Step {p.number} ({p.title})
@@ -487,19 +567,25 @@ export function App() {
                 )}
               </div>
 
+              {/* Standalone Warm-Up Warning Bar (right between Title Card and Stickman) */}
+              {!daily.warmupCompleted && (
+                <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 shadow-sm">
+                  <span className="flex items-center gap-2.5 font-medium">
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+                    Warm up wrists &amp; shoulders first to stay injury-free.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setWarmupOpen(true)}
+                    className="shrink-0 rounded-lg bg-amber-500/25 border border-amber-400/30 px-3 py-1.5 font-semibold text-amber-100 hover:bg-amber-500/35 transition"
+                  >
+                    Warm-Up
+                  </button>
+                </div>
+              )}
+
               {/* Interactive Stickman */}
               <StickmanViewer step={activeStep} />
-
-              {/* Built-in Drill & Unlock Timer */}
-              <DrillTimer
-                step={activeStep}
-                setsLogged={activeProgress.setsLogged}
-                isCompleted={activeProgress.mastered}
-                attemptsToday={daily.attemptsToday}
-                warmupDone={daily.warmupCompleted}
-                onLogSet={handleLogSet}
-                onOpenWarmup={() => setWarmupOpen(true)}
-              />
 
               {/* Clean Tabbed Coaching Notes underneath */}
               <div className="rounded-2xl border border-slate-800/90 bg-slate-900/50 p-4 space-y-3">
@@ -579,7 +665,10 @@ export function App() {
           <PoseCoachLab
             step={activeStep}
             allSteps={CURRICULUM}
-            onSelectStep={(id) => setSelectedId(id)}
+            onSelectStep={(id) => {
+              const found = CURRICULUM.find((s) => s.id === id);
+              if (found) selectStep(found);
+            }}
           />
         )}
       </main>
@@ -587,6 +676,21 @@ export function App() {
       <footer className="border-t border-slate-800/80 py-4 px-4 sm:px-6 text-center text-xs text-slate-500">
         WindmillLab · Small daily steps build clean, pain-free power. Never train through sharp joint or neck pain.
       </footer>
+
+      <PracticeModal
+        open={practiceOpen}
+        step={activeStep}
+        nextStep={nextStep}
+        setsLogged={activeProgress.setsLogged}
+        isCompleted={activeProgress.mastered}
+        attemptsToday={daily.attemptsToday}
+        onClose={() => setPracticeOpen(false)}
+        onLogSet={handleLogSet}
+        onUndoSet={handleUndoSet}
+        onGoToNextStep={() => {
+          if (nextStep) selectStep(nextStep);
+        }}
+      />
 
       <WarmupModal
         open={warmupOpen}
@@ -606,7 +710,7 @@ export function App() {
         onClose={() => setTutorialOpen(false)}
         onStartStepOne={() => {
           setView('staircase');
-          setSelectedId(CURRICULUM[0].id);
+          selectStep(CURRICULUM[0]);
         }}
       />
 
